@@ -1,6 +1,6 @@
-# Install Deploy Gate (3 minutes)
+# Install Deploy Gate
 
-No dependencies. No config files. One workflow, one secret.
+Use this guide to check receipts in GitHub Actions. For the hosted GitHub App workflow, follow the [first signed approval guide](https://github.com/permission-protocol/docs#get-a-signed-approval-on-your-own-github-repository).
 
 ---
 
@@ -23,9 +23,9 @@ If you want **automatic deploy-request creation** when no receipt exists, also c
 
 **Option A: GitHub CLI**
 ```bash
-gh secret set PP_API_KEY -b "pp_live_your_key_here"
+gh secret set PP_API_KEY
 # Optional: enable auto-request creation on missing receipts
-gh secret set PP_REQUEST_CREATE_TOKEN -b "pp_req_create_..."
+gh secret set PP_REQUEST_CREATE_TOKEN
 ```
 
 **Option B: GitHub UI**
@@ -79,18 +79,21 @@ Draft PRs stop with `PP_DRAFT_PR_BLOCKED` without creating or verifying a receip
 
 ---
 
-## Step 4: Test It (30 sec)
+## Step 4: Test a pull request
 
 ```bash
 git checkout -b test-gate
 echo "# test" >> README.md
-git add . && git commit -m "test: trigger deploy gate"
+git add README.md
+git commit -m "test: trigger deploy gate" -- README.md
 git push origin test-gate
 ```
 
-Open a PR to `main`. Deploy Gate always creates/verifies a PP request and posts a PR comment with the review link.
+Open a ready-for-review PR into `main` with auto-merge off. Check the Actions log for the PR number and head SHA. The example runs on README changes too. The `protected-paths` pattern supplies risk metadata and does not filter workflow triggers.
 
-**That's it. You're protected.**
+- **Approval required with a review link.** Check the repository, PR and commit before signing. Rerun the job for that commit after approval. A PR comment may be unavailable, so check the job log.
+- **No review link.** Look for a request ID and the reason next to [Request creation skipped](#request-creation-skipped). A link to the general requests page does not confirm a request exists.
+- **Check passed.** Verify GitHub requires this check on the target branch before relying on it to block merges. Close the practice PR without merging.
 
 ---
 
@@ -207,6 +210,16 @@ Production approvals expire 15 minutes after they are signed, so merge promptly 
 
 ## Common Errors
 
+### Request creation skipped
+
+If the log says the repository was removed from the workspace, signing cannot resolve that error. Check that the workflow uses credentials for the intended workspace. An active GitHub App installation can still have an excluded repository.
+
+1. Ask the workspace owner to open [Connections](https://app.permissionprotocol.com/c/connections) and expand **Excluded from this workspace**. Keep intentional exclusions in place.
+2. If the owner wants to restore the repository, confirm the GitHub App still has access and choose **Reconnect**. Review plan capacity and recheck the repository in [Protection](https://app.permissionprotocol.com/c/protection).
+3. Rerun the PR check for the current head and look for a request or receipt. Reconnecting does not approve a change.
+
+For missing automatic request creation, check that the workflow passes the request-create token from Step 3. Never paste secrets into a PR or job log.
+
 ### 401 Unauthorized
 ```
 Error: Request failed with status code 401
@@ -232,14 +245,9 @@ Error: Request failed with status code 404
 - Go to [app.permissionprotocol.com](https://app.permissionprotocol.com)
 - Connect the repo to your Permission Protocol account
 
-### PP unavailable (fail-open)
-```
-⚠️ PP unavailable - fail-open
-```
-**What it means:** Permission Protocol API did not respond before timeout (`fail-open-timeout`, default `30s`).
-- Deploy Gate sets commit status to success with `PP unavailable — fail-open`
-- Merge is not blocked by PP downtime
-- Retry later to restore normal gating behavior
+### Verification API unavailable
+
+Verification failures default to closed. Production forces closed mode even if the workflow requests open mode. Check service availability and retry the PR check after recovery. A non-production workflow explicitly configured to fail open may continue during an outage. That result does not prove a receipt was verified.
 
 ### Workflow not triggering
 **Fix:** Make sure the workflow triggers on `pull_request` to `main`:
