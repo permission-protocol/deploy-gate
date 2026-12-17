@@ -15,7 +15,7 @@ Use this guide to check receipts in GitHub Actions. For the hosted GitHub App wo
 
 > 🔒 **Security note:** This key can create approval requests and verify receipts. It CANNOT approve requests or access other tenants. Least privilege by design.
 
-If you want **automatic deploy-request creation** when no receipt exists, also create a request-create token in Permission Protocol and keep it for Step 2.
+A modern API key with the scopes above can create requests automatically when a receipt is missing, subject to workspace and repository rules. You only need a separate request-create token if your setup uses that authentication method.
 
 ---
 
@@ -24,7 +24,7 @@ If you want **automatic deploy-request creation** when no receipt exists, also c
 **Option A: GitHub CLI**
 ```bash
 gh secret set PP_API_KEY
-# Optional: enable auto-request creation on missing receipts
+# Only if your setup uses a separate trusted request-create token
 gh secret set PP_REQUEST_CREATE_TOKEN
 ```
 
@@ -34,7 +34,7 @@ gh secret set PP_REQUEST_CREATE_TOKEN
 3. Name: `PP_API_KEY`
 4. Value: paste your key
 5. Click **Add secret**
-6. Optional for auto-request creation: add `PP_REQUEST_CREATE_TOKEN`
+6. If your setup uses a separate trusted request-create token, add `PP_REQUEST_CREATE_TOKEN`.
 
 ---
 
@@ -60,7 +60,7 @@ jobs:
           pp-api-key: ${{ secrets.PP_API_KEY }}
 ```
 
-Optional (auto-create request on missing receipt):
+For setups with a separate trusted request-create token, replace the Deploy Gate step with this version.
 
 ```yaml
       - uses: permission-protocol/deploy-gate@v2
@@ -92,7 +92,7 @@ git push origin test-gate
 Open a ready-for-review PR into `main` with auto-merge off. Check the Actions log for the PR number and head SHA. The example runs on README changes too. The `protected-paths` pattern supplies risk metadata and does not filter workflow triggers.
 
 - **Approval required with a review link.** Check the repository, PR and commit before signing. Rerun the job for that commit after approval. A PR comment may be unavailable, so check the job log.
-- **No review link.** Look for a request ID and the reason next to [Request creation skipped](#request-creation-skipped). A link to the general requests page does not confirm a request exists.
+- **No review link.** If the log says [Request creation skipped](#request-creation-skipped), follow the reason printed there. The general requests page can appear without a request ID. Check the repository, PR number and head SHA when looking for an existing request.
 - **Check passed.** Verify GitHub requires this check on the target branch before relying on it to block merges. Close the practice PR without merging.
 
 ---
@@ -215,10 +215,16 @@ Production approvals expire 15 minutes after they are signed, so merge promptly 
 If the log says the repository was removed from the workspace, signing cannot resolve that error. Check that the workflow uses credentials for the intended workspace. An active GitHub App installation can still have an excluded repository.
 
 1. Ask the workspace owner to open [Connections](https://app.permissionprotocol.com/c/connections) and expand **Excluded from this workspace**. Keep intentional exclusions in place.
-2. If the owner wants to restore the repository, confirm the GitHub App still has access and choose **Reconnect**. Review plan capacity and recheck the repository in [Protection](https://app.permissionprotocol.com/c/protection).
-3. Rerun the PR check for the current head and look for a request or receipt. Reconnecting does not approve a change.
+2. If the owner wants to restore the repository, confirm the GitHub App still has access and choose **Reconnect**.
+3. Reconnecting clears previous setup evidence. Open [Protection](https://app.permissionprotocol.com/c/protection) and confirm the merge requirements again. If the plan limit is reached, the repository can be listed without enforcement. Resolve capacity before relying on the gate.
+4. Rerun the PR check for the current head and look for a request or receipt. Reconnecting does not approve a change.
 
-For missing automatic request creation, check that the workflow passes the request-create token from Step 3. Never paste secrets into a PR or job log.
+For other skip reasons, check the message before changing credentials.
+
+- **API key missing required scope: deployRequests.create** — Confirm the workflow uses the intended key. Ask the owner to check the Step 1 scopes or the separate trusted token if configured.
+- **Repo … not in allowlist** — Ask the owner whether the repository should be included. Keep intentional restrictions in place.
+
+Never paste secrets into a PR or job log.
 
 ### 401 Unauthorized
 ```
