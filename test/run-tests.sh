@@ -157,6 +157,25 @@ check "failOnMissing" "$(request .failOnMissing)" true
 check "no draft lookup" "$(grep -c isDraft "$CASE_DIR/gh.log")" 0
 check "no title outside a PR event" "$(request 'has("prTitle")')" false
 
+# Compare outbound requests only. Each stub is independent and has no
+# server-side redemption history. A second request cannot reuse a spent receipt.
+first_scope=$(request .scope)
+first_hash=$(request .redeemAttemptHash)
+check "original run" "$(request .redeemRunId)" '"4242"'
+check "original hash" "$(request '.redeemAttemptHash | test("^[a-f0-9]{64}$")')" true
+
+PULLS="$MERGED" run_case "retry of same run and revision" PP_RUN_ATTEMPT=2 <<<"$VALID"
+check "exit" "$EXIT_CODE" 0
+check "same approval scope" "$(request .scope)" "$first_scope"
+check "same run" "$(request .redeemRunId)" '"4242"'
+check "distinct retry" "$(jq -c --argjson original "$first_hash" '.redeemAttemptHash | (test("^[a-f0-9]{64}$") and . != $original)' "$CASE_DIR/request.json")" true
+
+PULLS="$MERGED" run_case "separate run for same revision" PP_RUN_ID=4243 <<<"$VALID"
+check "exit" "$EXIT_CODE" 0
+check "same approval scope" "$(request .scope)" "$first_scope"
+check "different run" "$(request .redeemRunId)" '"4243"'
+check "distinct run attempt" "$(jq -c --argjson original "$first_hash" '.redeemAttemptHash | (test("^[a-f0-9]{64}$") and . != $original)' "$CASE_DIR/request.json")" true
+
 PULLS="$MERGED" run_case "workflow_dispatch deploys merged PR" PP_EVENT_NAME=workflow_dispatch <<<"$VALID"
 check "exit" "$EXIT_CODE" 0
 check "pr-number" "$(output pr-number)" 12
