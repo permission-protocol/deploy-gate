@@ -157,6 +157,25 @@ check "failOnMissing" "$(request .failOnMissing)" true
 check "no draft lookup" "$(grep -c isDraft "$CASE_DIR/gh.log")" 0
 check "no title outside a PR event" "$(request 'has("prTitle")')" false
 
+# Compare outbound requests only. Each stub is independent and has no
+# server-side redemption history. A second request cannot reuse a spent receipt.
+first_scope=$(request .scope)
+first_hash=$(request .redeemAttemptHash)
+check "original run" "$(request .redeemRunId)" '"4242"'
+check "original hash" "$(request '.redeemAttemptHash | test("^[a-f0-9]{64}$")')" true
+
+PULLS="$MERGED" run_case "retry of same run and revision" PP_RUN_ATTEMPT=2 <<<"$VALID"
+check "exit" "$EXIT_CODE" 0
+check "same approval scope" "$(request .scope)" "$first_scope"
+check "same run" "$(request .redeemRunId)" '"4242"'
+check "distinct retry" "$(jq -c --argjson original "$first_hash" '.redeemAttemptHash | (test("^[a-f0-9]{64}$") and . != $original)' "$CASE_DIR/request.json")" true
+
+PULLS="$MERGED" run_case "separate run for same revision" PP_RUN_ID=4243 <<<"$VALID"
+check "exit" "$EXIT_CODE" 0
+check "same approval scope" "$(request .scope)" "$first_scope"
+check "different run" "$(request .redeemRunId)" '"4243"'
+check "distinct run attempt" "$(jq -c --argjson original "$first_hash" '.redeemAttemptHash | (test("^[a-f0-9]{64}$") and . != $original)' "$CASE_DIR/request.json")" true
+
 PULLS="$MERGED" run_case "workflow_dispatch deploys merged PR" PP_EVENT_NAME=workflow_dispatch <<<"$VALID"
 check "exit" "$EXIT_CODE" 0
 check "pr-number" "$(output pr-number)" 12
@@ -371,6 +390,38 @@ check "utf-16 units" "$(utf16)" 300
 
 # --- transient recovery never retries a redemption --------------------------
 sequence_redeems() { jq -sc 'map(.redeem)' "$CASE_DIR/requests.jsonl"; }
+# A rerun may see the same pending review. Its attempt identity must still change.
+pending='{"valid":false,"errorCode":"RECEIPT_NOT_FOUND","requestId":"req_1"}'
+for attempt in 1 2; do
+  PULLS="$MERGED" run_case "pending review on attempt $attempt" PP_RUN_ATTEMPT="$attempt" PP_WAIT_FOR_APPROVAL=false STUB_STATUS=404 <<<"$pending"
+  check "exit" "$EXIT_CODE" 1
+  check "review request" "$(output request-id)" req_1
+  check "review link" "$(output approval-url)" https://pp.test/pp/deploy-requests/req_1
+  check "same scope" "$(request .scope)" "$first_scope"
+  check "read only" "$(sequence_redeems)" '[false]'
+  check "attempt hash present" "$(request '.redeemAttemptHash | test("^[a-f0-9]{64}$")')" true
+  if [ "$attempt" = 1 ]; then
+    pending_hash=$(request .redeemAttemptHash)
+  else
+    check "new attempt hash" "$(jq -c --argjson old "$pending_hash" '.redeemAttemptHash != $old' "$CASE_DIR/request.json")" true
+  fi
+done
+
+# A competing run consumes the receipt between the read and the write.
+# A third call would receive success, so an accidental retry fails this test.
+sequence=$(jq -cn --argjson valid "$VALID" '[
+  {http:200,body:$valid},
+  {http:410,body:{success:false,requestId:"req_1",result:{valid:false,errorCode:"RECEIPT_ALREADY_REDEEMED",receipt:{id:"rcpt_1"}}}},
+  {http:200,body:$valid}]')
+PULLS="$MERGED" run_case "rerun loses redemption race" PP_RUN_ATTEMPT=2 STUB_SEQUENCE="$sequence" <<<''
+check "exit" "$EXIT_CODE" 1
+check "approval refused" "$(output approved)" false
+check "spent receipt" "$(output error-code)" RECEIPT_ALREADY_REDEEMED
+check "review request" "$(output request-id)" req_1
+check "refused receipt" "$(output receipt-id)" rcpt_1
+check "redeem verified receipt" "$(request .receiptId)" '"rcpt_1"'
+check "no replay" "$(sequence_redeems)" '[false,true]'
+
 for code in INTERNAL_ERROR RATE_LIMITED POLICY_UNAVAILABLE; do
   case "$code" in INTERNAL_ERROR) status=500 ;; RATE_LIMITED) status=429 ;; *) status=503 ;; esac
   sequence=$(jq -cn --arg code "$code" --argjson status "$status" --argjson valid "$VALID" '[{http:$status,body:{error:{code:$code}}},{http:200,body:$valid},{http:200,body:$valid}]')

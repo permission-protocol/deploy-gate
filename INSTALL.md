@@ -149,7 +149,7 @@ The PR gate stops unapproved code merging. To also stop it shipping, run the dep
 
 1. Finds the pull request that merged the commit being deployed.
 2. Verifies the receipt a signer approved for that PR's head commit.
-3. Redeems it, so one approval ships once.
+3. Redeems the approval once. A later deployment step can still fail.
 
 It fails closed when the commit did not come from a merged PR (a direct push), when no approval exists, or when the approval was already used. `redeem: false` and `fail-on-missing: false` are rejected in this mode.
 
@@ -184,6 +184,26 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 ```
+
+### When production runs overlap
+
+Suppose run A built image A and is waiting for production review. A separate staging workflow has since deployed image B. Approving A can still ship image A. The concurrency group above limits parallel work. It does not check which image is on staging or whether a newer release exists.
+
+Before approving a promotion, have the reviewer compare the following evidence.
+
+| Question | Where to check |
+| --- | --- |
+| Which change was authorized? | Match the run’s commit to the merged PR and the receipt to that PR’s head SHA. The merge SHA and head SHA can differ. |
+| Which execution is waiting? | Record the Actions run URL and attempt number. A rerun keeps the run ID and increments the attempt. A separate run gets a new ID. |
+| Which build will ship? | Compare the immutable digest passed to the deploy step with the intended staging digest. If staging was skipped, record that explicitly. A mutable tag or a rebuild from the same commit cannot establish a match. |
+
+If your policy requires promoting the current staging build, stop on missing or mismatched evidence. Recheck staging immediately before deploying and deploy by the verified digest. The PR receipt alone cannot prove which image reached production. Confirm that separately in the provider’s deployment record.
+
+**Does a rerun need a new decision?** Two attempts can show the same review link. The action sends a different attempt identifier when redeeming a receipt, but a valid, unused approval can still cover the same PR head on a rerun. If your policy requires a person to approve each attempt or a specific cloud target, enforce that requirement separately before the operation.
+
+If another run uses the receipt after the initial check, redemption fails with `RECEIPT_ALREADY_REDEEMED`. Check which run consumed it and inspect the deployment record before requesting another approval. The earlier run might have stopped after the gate.
+
+### Provider setup
 
 Swap the last step for your provider:
 
