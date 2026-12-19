@@ -199,6 +199,10 @@ Before approving a promotion, have the reviewer compare the following evidence.
 
 If your policy requires promoting the current staging build, stop on missing or mismatched evidence. Recheck staging immediately before deploying and deploy by the verified digest. The PR receipt alone cannot prove which image reached production. Confirm that separately in the provider’s deployment record.
 
+**Does a rerun need a new decision?** Two attempts can show the same review link. The action sends a different attempt identifier when redeeming a receipt, but a valid, unused approval can still cover the same PR head on a rerun. If your policy requires a person to approve each attempt or a specific cloud target, enforce that requirement separately before the operation.
+
+If another run uses the receipt after the initial check, redemption fails with `RECEIPT_ALREADY_REDEEMED`. Check which run consumed it and inspect the deployment record before requesting another approval. The earlier run might have stopped after the gate.
+
 ### Provider setup
 
 Swap the last step for your provider:
