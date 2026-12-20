@@ -745,6 +745,16 @@ runs:
             ;;
           *)
             echo "❌ FAIL: ${ERROR_CODE}"
+            # Only a PR verification conflict is a signing prompt. A forbidden
+            # request can carry the same code. Neither permits continuation.
+            if [ "$PP_MODE_NORMALIZED" = pr ] && [ "$HTTP_STATUS" = 409 ] && [ "$ERROR_CODE" = WORKSPACE_SIGNATURE_REQUIRED ]; then
+              if [ -n "$REVIEW_URL" ]; then
+                echo "Review and sign: ${REVIEW_URL}"
+              fi
+              if [ -n "$SKIP_REASON" ]; then
+                echo "Note: Request creation skipped — ${SKIP_REASON}"
+              fi
+            fi
             if [ -n "$ERROR_MESSAGE" ]; then
               echo "$ERROR_MESSAGE"
             fi

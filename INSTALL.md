@@ -244,12 +244,16 @@ Error: Request failed with status code 403
 - Regenerate key with correct scopes
 
 ### 404 Not Found
-```
-Error: Request failed with status code 404
-```
-**Fix:** Your repo isn't registered with Permission Protocol.
-- Go to [app.permissionprotocol.com](https://app.permissionprotocol.com)
-- Connect the repo to your Permission Protocol account
+
+On a PR check, HTTP 404 with `PP_NO_RECEIPT` or `RECEIPT_NOT_FOUND` can be the first run of a connected repository. Check the error code before changing the installation.
+
+- **APPROVE HERE** — Open the linked request. Confirm the repository, PR and current head SHA. Have an eligible reviewer sign if they approve, then check the result for that same commit. Rerun the PR check if it hasn't restarted.
+- **Request creation skipped** — Follow the [reported reason](#request-creation-skipped). The general requests page alone does not confirm that a request exists.
+- **Other 404 responses** — Check the configured service URL and the failing endpoint before reconnecting a repository.
+
+### 409 WORKSPACE_SIGNATURE_REQUIRED
+
+The workspace requires a human signature. On a PR check, inspect the `approval-url` output for the review link. The unreleased version on this branch also prints the link or the reason request creation was skipped when the service provides one. Setting `fail-on-missing: false` cannot satisfy this requirement.
 
 ### Verification API unavailable
 

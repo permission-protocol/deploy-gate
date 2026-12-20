@@ -248,6 +248,33 @@ check "error" "$(output error-code)" PP_UNAVAILABLE
 # --- pr mode is unchanged ---------------------------------------------------
 PR_CTX=(PP_EVENT_NAME=pull_request PP_PR_NUMBER=12 PP_PR_HEAD_SHA=approvedhead12 PP_PR_BASE_SHA=base12)
 
+for status in 404 409; do
+  code=PP_NO_RECEIPT
+  if [ "$status" = 409 ]; then code=WORKSPACE_SIGNATURE_REQUIRED; fi
+  body=$(jq -cn --arg code "$code" '{valid:false,errorCode:$code,requestId:"req_first",approvalUrl:"https://pp.test/approve/req_first"}')
+  run_case "PR waiting for signature $code" "${PR_CTX[@]}" STUB_STATUS="$status" <<<"$body"
+  check "blocked" "$EXIT_CODE" 1
+  check "not approved" "$(output approved)" false
+  check "preserve code" "$(output error-code)" "$code"
+  check "review link" "$(grep -Fc 'https://pp.test/pp/deploy-requests/req_first' "$CASE_DIR/stdout")" 1
+  check "no redemption" "$(request .redeem)" false
+
+  body=$(jq -cn --arg code "$code" '{valid:false,errorCode:$code,creationSkippedReason:"API key missing required scope: deployRequests.create"}')
+  run_case "no request created $code" "${PR_CTX[@]}" STUB_STATUS="$status" PP_POST_COMMENT=true <<<"$body"
+  check "blocked" "$EXIT_CODE" 1
+  check "show skipped reason" "$(grep -Fc 'Request creation skipped — API key missing required scope: deployRequests.create' "$CASE_DIR/stdout")" 1
+  check "no approval link" "$(output approval-url)" ""
+  check "no comment" "$(grep -c '/comments' "$CASE_DIR/curl.log")" 0
+done
+
+for status in 403 409; do
+  run_case "signature required stays closed $status" "${PR_CTX[@]}" STUB_STATUS="$status" PP_FAIL_ON_MISSING=false <<<'{"valid":false,"errorCode":"WORKSPACE_SIGNATURE_REQUIRED","requestId":"req_first"}'
+  check "blocked even when missing receipts are optional" "$EXIT_CODE" 1
+  if [ "$status" = 403 ]; then
+    check "no review prompt for forbidden request" "$(grep -Fc '/req_first' "$CASE_DIR/stdout")" 0
+  fi
+done
+
 run_case "pull_request gate" "${PR_CTX[@]}" <<<"$VALID"
 check "exit" "$EXIT_CODE" 0
 check "mode" "$(output mode)" pr
