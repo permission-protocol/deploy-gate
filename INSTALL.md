@@ -97,6 +97,14 @@ Open a ready-for-review PR into `main` with auto-merge off. Check the Actions lo
 
 ---
 
+## Two approval links on one PR
+
+Run `gh pr checks 123 --repo OWNER/REPOSITORY --required` with your PR number and repository. Follow the links to distinguish the Actions job from the GitHub App status (`permission-protocol/approval`). Check the target branch rules as well. GitHub CLI can omit a check that hasn't reported yet.
+
+Compare the repository, PR number, full head SHA, environment and capability on each request with the workflow inputs. This branch adds a **Workflow scope** line in the job log and links the Action comment to its run attempt. For older versions, check the workflow file and resolved inputs.
+
+For example, a local wrapper can request `deploy:main` while the App uses its default `deploy:production`. Both can target the same commit and environment. A receipt for one capability cannot satisfy the other. If the scopes differ unexpectedly, pause and ask the repository owner which permissions are intended. Keep both checks in place. If both are intentional, review each request separately and verify each required check on the current revision.
+
 ## What You'll See In PRs
 
 ```

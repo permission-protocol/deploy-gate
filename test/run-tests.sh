@@ -275,6 +275,16 @@ for status in 403 409; do
   fi
 done
 
+# The App and Action can review the same commit under different capabilities.
+for capability in deploy:main deploy:production; do
+  run_case "workflow scope $capability" "${PR_CTX[@]}" PP_CAPABILITY="$capability" PP_POST_COMMENT=true STUB_STATUS=404 <<<'{"valid":false,"errorCode":"PP_NO_RECEIPT","requestId":"req_42"}'
+  check "still blocked" "$EXIT_CODE" 1
+  check "one request scope" "$(grep -c '^Workflow scope: ' "$CASE_DIR/stdout")" 1
+  check "log matches exact sent scope" "$(sed -n 's/^Workflow scope: //p' "$CASE_DIR/stdout")" "$(head -1 "$CASE_DIR/requests.jsonl" | jq -c .scope)"
+  check "comment identifies workflow" "$(request '.body | contains("GitHub Actions")')" true
+  check "comment points to this run" "$(request '.body | contains("https://github.com/acme/web/actions/runs/4242/attempts/1")')" true
+done
+
 run_case "pull_request gate" "${PR_CTX[@]}" <<<"$VALID"
 check "exit" "$EXIT_CODE" 0
 check "mode" "$(output mode)" pr

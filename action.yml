@@ -166,6 +166,11 @@ runs:
             body=$(printf "⏳ **Permission Protocol:** Approval required\n[Review & approve →](%s)\n\n%s" "$url" "$marker")
           fi
 
+          # Keep scope details in the job log, not in the public comment.
+          if [[ "${PP_RUN_ID:-}" =~ ^[0-9]+$ && "${PP_RUN_ATTEMPT:-}" =~ ^[0-9]+$ ]]; then
+            body+=$(printf '\n\n[GitHub Actions run %s, attempt %s](https://github.com/%s/actions/runs/%s/attempts/%s) · Compare the workflow scope in the job log with the review request.' "$PP_RUN_ID" "$PP_RUN_ATTEMPT" "$REPO" "$PP_RUN_ID" "$PP_RUN_ATTEMPT")
+          fi
+
           local comments_url="https://api.github.com/repos/${PP_REPOSITORY}/issues/${PP_PR_NUMBER}/comments?per_page=100"
           local comments_response
           comments_response=$(curl -sS \
@@ -453,6 +458,8 @@ runs:
         echo "═══════════════════════════════════════════════════════════"
         echo "  🔐 PERMISSION PROTOCOL - Deploy Authorization Required"
         echo "═══════════════════════════════════════════════════════════"
+
+        printf 'Workflow scope: %s\n' "$(printf '%s' "$REQUEST_BODY" | jq -c '.scope')"
 
         PP_REDEMPTION_ATTEMPT_HASH=''
         if [ "$REDEEM_JSON" = true ]; then
